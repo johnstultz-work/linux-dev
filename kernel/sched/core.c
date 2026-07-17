@@ -6819,9 +6819,9 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
 	struct sched_dl_entity *max_dl_server;
 	bool fi_before = false;
 	bool core_clock_updated = (rq == rq->core);
+	struct rq *rq_i, *rq_max;
 	unsigned long cookie;
 	int i, cpu, occ = 0;
-	struct rq *rq_i;
 	bool need_sync = false;
 
 	if (!sched_core_enabled(rq))
@@ -6838,6 +6838,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
 		 */
 		rq->core_pick = NULL;
 		rq->core_dl_server = NULL;
+		rq->core_pick_leader = true;
 		return __pick_next_task(rq, rf);
 	}
 
@@ -6913,6 +6914,7 @@ restart:
 		if (!next->core_cookie) {
 			rq->core_pick = NULL;
 			rq->core_dl_server = NULL;
+			rq->core_pick_leader = true;
 			/*
 			 * For robustness, update the min_vruntime_fi for
 			 * unconstrained picks as well.
@@ -6931,6 +6933,7 @@ restart:
 	 */
 	max = NULL;
 	max_dl_server = NULL;
+	rq_max = NULL;
 	for_each_core_cpu_wrap(i, rq) {
 		rq_i = cpu_rq(i);
 
@@ -6953,6 +6956,7 @@ restart:
 
 		rq_i->core_pick = p;
 		rq_i->core_dl_server = rq_i->dl_server;
+		rq_i->core_pick_leader = false;
 
 		/*
 		 * p->dl_server is only set once @p runs; rank a pick that
@@ -6963,9 +6967,11 @@ restart:
 					fi_before)) {
 			max = p;
 			max_dl_server = rq_i->dl_server;
+			rq_max = rq_i;
 		}
 	}
 
+	rq_max->core_pick_leader = true;
 	cookie = rq->core->core_cookie = max->core_cookie;
 
 	/*
