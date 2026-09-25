@@ -161,6 +161,9 @@ static inline void psi_enqueue(struct task_struct *p, int flags)
 
 static inline void psi_dequeue(struct task_struct *p, int flags)
 {
+	int clear = p->psi_flags;
+	int set = 0;
+
 	if (static_branch_likely(&psi_disabled))
 		return;
 
@@ -175,18 +178,31 @@ static inline void psi_dequeue(struct task_struct *p, int flags)
 	 * Do nothing here.
 	 *
 	 * In the SCHED_PROXY_EXECUTION case we may do sleeping
-	 * dequeues that are not followed by a task switch, so check
-	 * TSK_ONCPU is set to ensure the task switch is imminent.
-	 * Otherwise clear the flags as usual.
+	 * dequeues that are not followed by a task switch. If TSK_ONCPU
+	 * is not set (meaning we already switched away while the task
+	 * stayed on the rq as a blocked donor), handle the sleeping
+	 * state transition here so sleep-persistent states (TSK_MEMSTALL,
+	 * TSK_IOWAIT) are preserved.
 	 */
-	if ((flags & DEQUEUE_SLEEP) && (p->psi_flags & TSK_ONCPU))
-		return;
+	if (flags & DEQUEUE_SLEEP) {
+		clear = TSK_RUNNING;
+
+		if (p->psi_flags & TSK_ONCPU)
+			return;
+		if (flags & DEQUEUE_DELAYED)
+			return;
+
+		if (p->in_memstall)
+			clear |= TSK_MEMSTALL_RUNNING;
+		if (p->in_iowait)
+			set |= TSK_IOWAIT;
+	}
 
 	/*
 	 * When migrating a task to another CPU, clear all psi
 	 * state. The enqueue callback above will work it out.
 	 */
-	psi_task_change(p, p->psi_flags, 0);
+	psi_task_change(p, clear, set);
 }
 
 static inline void psi_ttwu_dequeue(struct task_struct *p)
