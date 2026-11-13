@@ -304,10 +304,97 @@ int __update_load_avg_blocked_se(u64 now, struct sched_entity *se)
 	return 0;
 }
 
+#ifdef CONFIG_SCHED_PROXY_EXEC
+static inline struct task_struct *proxy_exec_fair_curr(struct rq *rq)
+{
+	struct task_struct *curr = rq->curr;
+	struct task_struct *donor = rq->donor;
+
+	if (!sched_proxy_exec() || curr == donor)
+		return NULL;
+	if (curr->sched_class != &fair_sched_class ||
+	    !curr->se.on_rq || curr->se.sched_delayed)
+		return NULL;
+	/*
+	 * RT/DL donors keep donor-based PELT via update_other_load_avgs()
+	 * and class callbacks so effective_cpu_util() and scale_rt_capacity()
+	 * do not double-count CFS and RT/DL CPU time.
+	 */
+	if (donor->sched_class != &fair_sched_class && donor != rq->idle)
+		return NULL;
+
+	return curr;
+}
+#else /* !CONFIG_SCHED_PROXY_EXEC */
+static inline struct task_struct *proxy_exec_fair_curr(struct rq *rq)
+{
+	return NULL;
+}
+#endif /* CONFIG_SCHED_PROXY_EXEC */
+
+#ifdef CONFIG_FAIR_GROUP_SCHED
+static inline bool __proxy_se_is_running(struct task_struct *curr,
+					 struct sched_entity *se)
+{
+	struct sched_entity *e;
+
+	for (e = &curr->se; e && e->on_rq && !e->sched_delayed; e = e->parent) {
+		if (e == se)
+			return true;
+	}
+	return false;
+}
+
+static inline bool __proxy_cfs_rq_is_running(struct task_struct *curr,
+					     struct cfs_rq *cfs_rq)
+{
+	struct sched_entity *e;
+
+	for (e = &curr->se; e && e->on_rq && !e->sched_delayed; e = e->parent) {
+		if (cfs_rq_of(e) == cfs_rq)
+			return true;
+	}
+	return false;
+}
+#else /* !CONFIG_FAIR_GROUP_SCHED */
+static inline bool __proxy_se_is_running(struct task_struct *curr,
+					 struct sched_entity *se)
+{
+	return &curr->se == se;
+}
+
+static inline bool __proxy_cfs_rq_is_running(struct task_struct *curr,
+					     struct cfs_rq *cfs_rq)
+{
+	return &rq_of(cfs_rq)->cfs == cfs_rq;
+}
+#endif /* CONFIG_FAIR_GROUP_SCHED */
+
+static inline bool proxy_se_is_running(struct cfs_rq *cfs_rq,
+				       struct sched_entity *se)
+{
+	struct task_struct *curr = proxy_exec_fair_curr(rq_of(cfs_rq));
+
+	if (!curr)
+		return cfs_rq->curr == se;
+
+	return __proxy_se_is_running(curr, se);
+}
+
+static inline bool proxy_cfs_rq_is_running(struct cfs_rq *cfs_rq)
+{
+	struct task_struct *curr = proxy_exec_fair_curr(rq_of(cfs_rq));
+
+	if (!curr)
+		return cfs_rq->curr != NULL;
+
+	return __proxy_cfs_rq_is_running(curr, cfs_rq);
+}
+
 int __update_load_avg_se(u64 now, struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
 	if (___update_load_sum(now, &se->avg, !!se->on_rq, se_runnable(se),
-				cfs_rq->curr == se)) {
+				proxy_se_is_running(cfs_rq, se))) {
 
 		___update_load_avg(&se->avg, se_weight(se));
 		cfs_se_util_change(&se->avg);
@@ -323,7 +410,7 @@ int __update_load_avg_cfs_rq(u64 now, struct cfs_rq *cfs_rq)
 	if (___update_load_sum(now, &cfs_rq->avg,
 				scale_load_down(cfs_rq->load.weight),
 				cfs_rq->h_nr_runnable,
-				cfs_rq->curr != NULL)) {
+				proxy_cfs_rq_is_running(cfs_rq))) {
 
 		___update_load_avg(&cfs_rq->avg, 1);
 		trace_pelt_cfs_tp(cfs_rq);
