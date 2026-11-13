@@ -3933,6 +3933,14 @@ int __task_is_pushable(struct rq *rq, struct task_struct *p, int cpu)
 void move_queued_task_locked(struct rq *rq, struct rq *dst_rq, struct task_struct *task);
 int task_is_pushable(struct rq *rq, struct task_struct *p, int cpu);
 struct task_struct *find_exec_ctx(struct rq *rq, struct task_struct *p);
+void fair_proxy_sync_task_pelt(struct rq *rq, struct task_struct *p);
+
+static inline void sched_proxy_exec_sync(struct rq *rq, struct task_struct *p)
+{
+	if (sched_proxy_exec() && p != rq->donor &&
+	    p->sched_class == &fair_sched_class)
+		fair_proxy_sync_task_pelt(rq, p);
+}
 #else /* !CONFIG_SCHED_PROXY_EXEC */
 static inline
 void move_queued_task_locked(struct rq *rq, struct rq *dst_rq, struct task_struct *task)
@@ -3951,6 +3959,8 @@ struct task_struct *find_exec_ctx(struct rq *rq, struct task_struct *p)
 {
 	return p;
 }
+
+static inline void sched_proxy_exec_sync(struct rq *rq, struct task_struct *p) { }
 #endif /* CONFIG_SCHED_PROXY_EXEC */
 
 #ifdef CONFIG_RT_MUTEXES

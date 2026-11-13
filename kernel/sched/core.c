@@ -7934,6 +7934,13 @@ static void __sched notrace __schedule(int sched_mode)
 	}
 
 	trace_sched_start_task_selection(prev, cpu, task_is_blocked(prev));
+	/*
+	 * Settle @prev's PELT window while rq->curr and rq->donor still hold
+	 * the active execution/donor pair, before pick_next_task() and
+	 * rq_set_donor() mutate rq->donor or cfs_rq->curr. If @prev just
+	 * blocked in try_to_block_task(), it has already deactivated.
+	 */
+	sched_proxy_exec_sync(rq, prev);
 pick_again:
 	assert_balance_callbacks_empty(rq);
 	next = pick_next_task(rq, &rf);
@@ -7995,6 +8002,12 @@ keep_resched:
 
 	is_switch = prev != next;
 	if (likely(is_switch)) {
+		/*
+		 * @next is about to become rq->curr under a different donor;
+		 * close its prior running=0 wait window before rq->curr flips
+		 * from @prev to @next.
+		 */
+		sched_proxy_exec_sync(rq, next);
 		rq->nr_switches++;
 		/*
 		 * RCU users of rcu_dereference(rq->curr) may not see

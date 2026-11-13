@@ -13053,6 +13053,21 @@ static int task_is_throttled_fair(struct task_struct *p, int cpu)
 static inline void task_tick_core(struct rq *rq, struct task_struct *curr) {}
 #endif /* !CONFIG_SCHED_CORE */
 
+#ifdef CONFIG_SCHED_PROXY_EXEC
+void fair_proxy_sync_task_pelt(struct rq *rq, struct task_struct *p)
+{
+	struct sched_entity *se = &p->se;
+
+	lockdep_assert_rq_held(rq);
+
+	for_each_sched_entity(se) {
+		if (!se->on_rq || se->sched_delayed)
+			break;
+		update_load_avg(cfs_rq_of(se), se, UPDATE_TG);
+	}
+}
+#endif
+
 /*
  * scheduler tick hitting a task of our scheduling class.
  *
@@ -13070,6 +13085,8 @@ static void task_tick_fair(struct rq *rq, struct task_struct *curr, int queued)
 		cfs_rq = cfs_rq_of(se);
 		entity_tick(cfs_rq, se, queued);
 	}
+
+	sched_proxy_exec_sync(rq, rq->curr);
 
 	if (static_branch_unlikely(&sched_numa_balancing))
 		task_tick_numa(rq, curr);
