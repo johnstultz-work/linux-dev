@@ -98,6 +98,7 @@ TARGETS += rlimits
 TARGETS += rseq
 TARGETS += rtc
 TARGETS += rust
+TARGETS += sched/proxy_exec
 TARGETS += sched_ext
 TARGETS += seccomp
 TARGETS += sgx
