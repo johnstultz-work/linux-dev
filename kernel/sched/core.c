@@ -3981,6 +3981,14 @@ static int ttwu_runnable(struct task_struct *p, int wake_flags)
 	if (p->is_blocked) {
 		if (p->se.sched_delayed)
 			enqueue_task(rq, p, ENQUEUE_NOCLOCK | ENQUEUE_DELAYED);
+		/*
+		 * If we're waking a blocked task and we are
+		 * currently proxying, force a resched in case
+		 * the woken task p is in the current donor chain
+		 */
+		if (rq->donor != rq->curr)
+			resched_curr(rq);
+
 		if (proxy_needs_return(rq, p))
 			return 0;
 	}
