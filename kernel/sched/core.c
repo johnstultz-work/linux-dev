@@ -6862,7 +6862,7 @@ static void proxy_migrate_task(struct rq *rq, struct rq_flags *rf,
 	 * before we release the lock.
 	 */
 	proxy_resched_idle(rq);
-	for (; p; p = p->blocked_donor) {
+	for (; p; p = READ_ONCE(p->blocked_donor)) {
 		WARN_ON(p == rq->curr);
 		deactivate_task(rq, p, DEQUEUE_NOCLOCK);
 		proxy_set_task_cpu(p, target_cpu);
@@ -7037,7 +7037,7 @@ find_proxy_task(struct rq *rq, struct task_struct *donor, struct rq_flags *rf)
 		 * rq, therefore holding @rq->lock is sufficient to
 		 * guarantee its existence, as per ttwu_remote().
 		 */
-		owner->blocked_donor = p;
+		WRITE_ONCE(owner->blocked_donor, p);
 	}
 	WARN_ON_ONCE(owner && !owner->on_rq);
 
@@ -7197,7 +7197,7 @@ pick_again:
 		struct task_struct *prev_donor = rq->donor;
 
 		rq_set_donor(rq, next);
-		next->blocked_donor = NULL;
+		WRITE_ONCE(next->blocked_donor, NULL);
 		if (unlikely(next->is_blocked)) {
 			next = find_proxy_task(rq, next, &rf);
 			if (!next) {
