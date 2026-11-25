@@ -3846,7 +3846,7 @@ static inline void unblock_task(struct task_struct *p)
 		atomic_dec(&cpu_rq(p->iowait_cpu)->nr_iowait);
 	}
 
-	p->is_blocked = 0;
+	WRITE_ONCE(p->is_blocked, 0);
 }
 
 /*
@@ -6900,7 +6900,7 @@ static bool try_to_block_task(struct rq *rq, struct task_struct *p,
 		return false;
 	}
 
-	p->is_blocked = 1;
+	WRITE_ONCE(p->is_blocked, 1);
 
 	if (p->in_iowait) {
 		p->iowait_cpu = cpu_of(rq);
